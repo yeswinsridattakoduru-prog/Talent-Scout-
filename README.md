@@ -73,6 +73,7 @@ npm run build
 app/
   api/analyze/route.ts   # Backend analysis route (GitHub, URL, pasted text + Gemini)
   globals.css            # Design tokens and light-mode base styles
+  icon.svg               # Minimal robot SVG favicon
   layout.tsx             # Root layout and next/font/google typography
   page.tsx               # Main single-page UI and mode switcher
 components/
