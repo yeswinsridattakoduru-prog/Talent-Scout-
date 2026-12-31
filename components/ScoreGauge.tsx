@@ -7,52 +7,31 @@ interface ScoreGaugeProps {
   tier: SignalTier;
 }
 
-const TIER_STROKE: Record<SignalTier, string> = {
-  "High Signal Builder": "#10b981",
-  "Promising Hardware/AI Builder": "#38bdf8",
-  "Early / Simulation-Only": "#f59e0b",
-  "Low Physical AI Signal": "#71717a",
-};
-
 export function ScoreGauge({ score, tier }: ScoreGaugeProps) {
   const clamped = Math.max(0, Math.min(100, Math.round(score)));
-  const radius = 44;
-  const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset = circumference - (clamped / 100) * circumference;
-  const strokeColor = TIER_STROKE[tier];
+  const isHighSignal = tier === "High Signal Builder";
 
   return (
-    <div className="relative flex h-28 w-28 shrink-0 items-center justify-center">
-      <svg className="h-28 w-28 -rotate-90" viewBox="0 0 100 100" aria-hidden="true">
-        <circle
-          cx="50"
-          cy="50"
-          r={radius}
-          fill="none"
-          stroke="rgba(148, 163, 184, 0.14)"
-          strokeWidth="8"
-        />
-        <circle
-          cx="50"
-          cy="50"
-          r={radius}
-          fill="none"
-          stroke={strokeColor}
-          strokeWidth="8"
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={strokeDashoffset}
-          className="transition-all duration-700 ease-out"
-        />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="font-mono text-3xl font-semibold tracking-tight text-white">
+    <div className="flex shrink-0 flex-col items-start sm:items-end">
+      <div className="flex items-baseline gap-1.5 leading-none">
+        <span
+          className={`text-5xl font-semibold tracking-tight tabular-nums sm:text-[56px] ${
+            isHighSignal ? "text-[#D94A1E]" : "text-[#141413]"
+          }`}
+        >
           {clamped}
         </span>
-        <span className="font-mono text-[10px] uppercase tracking-widest text-slate-400">
-          / 100
-        </span>
+        <span className="font-mono text-sm text-[#636059] tabular-nums">/100</span>
       </div>
+      <span
+        className={`mt-2.5 inline-block rounded-sm border px-2 py-0.5 font-mono text-[11px] font-medium uppercase tracking-wide ${
+          isHighSignal
+            ? "border-[#D94A1E] text-[#D94A1E]"
+            : "border-[#D8D4CA] text-[#141413]"
+        }`}
+      >
+        {tier}
+      </span>
     </div>
   );
 }

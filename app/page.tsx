@@ -1,15 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  AlertCircle,
-  ArrowRight,
-  Cpu,
-  FileText,
-  GitBranch,
-  Link2,
-  RotateCcw,
-} from "lucide-react";
 import type { BuilderScorecard, SourceType } from "@/lib/schema";
 import { LoadingSteps } from "@/components/LoadingSteps";
 import { ScorecardView } from "@/components/ScorecardView";
@@ -30,34 +21,58 @@ interface ManualFallbackState {
 const MODES: Array<{
   id: SourceType;
   label: string;
-  icon: typeof GitBranch;
   placeholder: string;
-  helper: string;
 }> = [
   {
     id: "github",
     label: "GitHub Profile",
-    icon: GitBranch,
     placeholder: "github.com/username or username",
-    helper:
-      "Skips forks, inspects up to 8 original repos, file trees, READMEs, and recent commits.",
   },
   {
     id: "project_url",
     label: "Project Link",
-    icon: Link2,
     placeholder: "https://devfolio.co/projects/...",
-    helper:
-      "Fetches a hackathon or project writeup server-side. Falls back to paste if client-rendered.",
   },
   {
     id: "pasted_text",
     label: "Paste Text",
-    icon: FileText,
     placeholder:
-      "Paste a project description, README excerpt, build log, or hackathon submission…",
-    helper:
-      "Paste hardware specs, software stack, repos, or build notes to score directly.",
+      "Paste a project description, README excerpt, build log, or hackathon writeup…",
+  },
+];
+
+const EXAMPLES: Array<{
+  id: string;
+  display: string;
+  mode: SourceType;
+  value: string;
+  label?: string;
+}> = [
+  {
+    id: "joshnewans",
+    display: "joshnewans",
+    mode: "github",
+    value: "joshnewans",
+  },
+  {
+    id: "SteveMacenski",
+    display: "SteveMacenski",
+    mode: "github",
+    value: "SteveMacenski",
+  },
+  {
+    id: "shadcn",
+    display: "shadcn",
+    mode: "github",
+    value: "shadcn",
+  },
+  {
+    id: "sample-rover",
+    display: "Sample Rover",
+    mode: "pasted_text",
+    label: "Sample Rover",
+    value:
+      "Built an autonomous mobile rover using ROS 2 Humble, Nav2, Gazebo simulation, custom URDF/Xacro files, ros2_control diff-drive hardware interface, a custom STM32 motor controller board (KiCad PCB + firmware over CAN bus), and a Jetson Orin Nano running TensorRT object detection with WebRTC teleoperation.",
   },
 ];
 
@@ -70,12 +85,13 @@ export default function HomePage() {
   const [loading, setLoading] = useState(false);
   const [loadingStep, setLoadingStep] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [manualFallback, setManualFallback] = useState<ManualFallbackState | null>(null);
+  const [manualFallback, setManualFallback] = useState<ManualFallbackState | null>(
+    null
+  );
 
   const [scorecard, setScorecard] = useState<BuilderScorecard | null>(null);
   const [meta, setMeta] = useState<AnalyzeMeta | undefined>(undefined);
 
-  // Advance multi-step loading indicator smoothly while request is in flight
   useEffect(() => {
     if (!loading) {
       setLoadingStep(0);
@@ -104,9 +120,11 @@ export default function HomePage() {
     }
   };
 
-  const handleReset = () => {
-    setScorecard(null);
-    setMeta(undefined);
+  const handleExampleClick = (ex: (typeof EXAMPLES)[number]) => {
+    setMode(ex.mode);
+    setInputValue(ex.value);
+    setProjectLabel(ex.label ?? "");
+    setSourceUrl("");
     setError(null);
     setManualFallback(null);
   };
@@ -138,8 +156,10 @@ export default function HomePage() {
         body: JSON.stringify({
           mode,
           input: trimmed,
-          label: mode === "pasted_text" ? projectLabel.trim() || undefined : undefined,
-          sourceUrl: mode === "pasted_text" ? sourceUrl.trim() || undefined : undefined,
+          label:
+            mode === "pasted_text" ? projectLabel.trim() || undefined : undefined,
+          sourceUrl:
+            mode === "pasted_text" ? sourceUrl.trim() || undefined : undefined,
         }),
       });
 
@@ -161,7 +181,6 @@ export default function HomePage() {
           reason: data.reason,
           extracted_github_urls: data.extracted_github_urls,
         });
-        // Pre-fill paste mode cleanly so user can paste immediately
         setSourceUrl(data.url ?? trimmed);
         setProjectLabel(data.title ?? "");
         setMode("pasted_text");
@@ -183,45 +202,43 @@ export default function HomePage() {
   };
 
   return (
-    <main className="mx-auto min-h-screen max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
+    <main className="mx-auto min-h-screen max-w-4xl px-5 py-14 sm:px-8 sm:py-20">
       {/* Header */}
-      <header className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+      <header className="mb-10 flex items-end justify-between gap-4">
         <div>
-          <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] uppercase tracking-wider text-emerald-300">
-            <Cpu className="h-3 w-3" />
-            Robotics &amp; Embodied AI
-          </div>
-          <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+          <h1 className="text-[28px] font-semibold tracking-tight text-[#141413] sm:text-[32px]">
             Physical AI Builder Scout
           </h1>
-          <p className="mt-1.5 max-w-xl text-sm text-slate-400">
-            Proof-of-work scorecards and grounded intro notes from GitHub repos,
-            hackathon links, or pasted build writeups.
+          <p className="mt-1.5 text-sm text-[#636059]">
+            Proof-of-work datasheet for robotics, embedded, and embodied AI builders.
           </p>
         </div>
 
         {scorecard && (
           <button
             type="button"
-            onClick={handleReset}
-            className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-xs font-medium text-slate-300 transition-colors hover:border-slate-700 hover:text-white sm:self-auto"
+            onClick={() => {
+              setScorecard(null);
+              setMeta(undefined);
+              setError(null);
+              setManualFallback(null);
+            }}
+            className="shrink-0 font-mono text-xs text-[#636059] underline decoration-[#D8D4CA] underline-offset-4 transition-colors hover:text-[#141413]"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
-            New review
+            Clear
           </button>
         )}
       </header>
 
-      {/* Input Panel */}
-      <section className="mb-8 rounded-xl border border-slate-800/90 bg-[#0e121a] p-5">
-        {/* Mode Switcher */}
+      {/* Input Section */}
+      <section className="mb-12">
+        {/* Underline Mode Tabs */}
         <div
           role="tablist"
           aria-label="Input mode"
-          className="mb-4 inline-flex w-full rounded-lg border border-slate-800 bg-slate-950 p-1 sm:w-auto"
+          className="mb-5 flex items-center gap-6 border-b border-[#E4E1D9]"
         >
           {MODES.map((m) => {
-            const Icon = m.icon;
             const active = mode === m.id;
             return (
               <button
@@ -230,14 +247,13 @@ export default function HomePage() {
                 type="button"
                 aria-selected={active}
                 onClick={() => handleModeChange(m.id)}
-                className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-medium transition-colors sm:flex-initial ${
+                className={`-mb-px border-b-2 pb-2.5 text-sm font-medium transition-colors ${
                   active
-                    ? "bg-slate-800 text-white shadow-sm"
-                    : "text-slate-400 hover:text-slate-200"
+                    ? "border-[#D94A1E] text-[#141413]"
+                    : "border-transparent text-[#636059] hover:text-[#141413]"
                 }`}
               >
-                <Icon className="h-3.5 w-3.5 shrink-0" />
-                <span>{m.label}</span>
+                {m.label}
               </button>
             );
           })}
@@ -245,19 +261,21 @@ export default function HomePage() {
 
         {/* Manual Paste Fallback Notice */}
         {manualFallback && (
-          <div className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-200">
-            <p className="font-medium text-amber-100">
-              Could not extract enough text from{" "}
+          <div className="mb-4 border-t border-r border-b border-[#E4E1D9] border-l-2 border-l-[#D94A1E] bg-[#FFFFFF] px-4 py-3 text-xs text-[#141413]">
+            <p className="font-medium">
+              Could not read enough text from{" "}
               <span className="font-mono">{manualFallback.url}</span>
             </p>
-            <p className="mt-1 text-amber-200/90">
+            <p className="mt-1 text-[#636059]">
               {manualFallback.reason ??
-                "Paste the project description below so we can score it directly."}
+                "Paste the project description below to analyze it directly."}
             </p>
             {manualFallback.extracted_github_urls &&
               manualFallback.extracted_github_urls.length > 0 && (
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] text-amber-300/90">Found GitHub link:</span>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-[11px] text-[#636059]">
+                    Found repo:
+                  </span>
                   {manualFallback.extracted_github_urls.slice(0, 2).map((ghUrl) => (
                     <button
                       key={ghUrl}
@@ -267,9 +285,9 @@ export default function HomePage() {
                         setMode("github");
                         setInputValue(ghUrl);
                       }}
-                      className="rounded border border-amber-400/30 bg-slate-950/60 px-2 py-0.5 font-mono text-[11px] text-amber-200 hover:bg-slate-900"
+                      className="font-mono text-[11px] text-[#D94A1E] underline decoration-[#D94A1E]/40 underline-offset-4 hover:decoration-[#D94A1E]"
                     >
-                      Review {ghUrl.replace(/^https?:\/\/(www\.)?/, "")}
+                      {ghUrl.replace(/^https?:\/\/(www\.)?/, "")}
                     </button>
                   ))}
                 </div>
@@ -279,15 +297,15 @@ export default function HomePage() {
 
         <form onSubmit={handleSubmit} className="space-y-3">
           {mode === "pasted_text" ? (
-            <>
-              <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-2.5">
+              <div className="grid gap-2.5 sm:grid-cols-2">
                 <input
                   type="text"
                   value={projectLabel}
                   onChange={(e) => setProjectLabel(e.target.value)}
                   placeholder="Builder or project name (optional)"
                   disabled={loading}
-                  className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:border-emerald-500/60 focus:outline-none disabled:opacity-60"
+                  className="w-full rounded-sm border border-[#D8D4CA] bg-[#FFFFFF] px-3.5 py-2 text-sm text-[#141413] placeholder:text-[#96928A] focus:border-[#141413] focus:outline-none disabled:opacity-60"
                 />
                 <input
                   type="text"
@@ -295,67 +313,77 @@ export default function HomePage() {
                   onChange={(e) => setSourceUrl(e.target.value)}
                   placeholder="Source URL (optional)"
                   disabled={loading}
-                  className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3.5 py-2 text-xs font-mono text-white placeholder:font-sans placeholder:text-slate-500 focus:border-emerald-500/60 focus:outline-none disabled:opacity-60"
+                  className="w-full rounded-sm border border-[#D8D4CA] bg-[#FFFFFF] px-3.5 py-2 font-mono text-xs text-[#141413] placeholder:font-sans placeholder:text-sm placeholder:text-[#96928A] focus:border-[#141413] focus:outline-none disabled:opacity-60"
                 />
               </div>
               <textarea
-                rows={5}
+                rows={4}
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
                 placeholder={activeModeConfig.placeholder}
                 disabled={loading}
-                className="w-full resize-y rounded-lg border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-sm leading-relaxed text-white placeholder:text-slate-500 focus:border-emerald-500/60 focus:outline-none disabled:opacity-60"
+                className="w-full resize-y rounded-sm border border-[#D8D4CA] bg-[#FFFFFF] px-3.5 py-3 text-sm leading-relaxed text-[#141413] placeholder:text-[#96928A] focus:border-[#141413] focus:outline-none disabled:opacity-60"
               />
-              <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                <p className="text-xs text-slate-500">{activeModeConfig.helper}</p>
+              <div className="flex justify-end">
                 <button
                   type="submit"
                   disabled={loading}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-medium text-slate-950 transition-colors hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="rounded-sm bg-[#D94A1E] px-5 py-2.5 text-sm font-medium text-[#FFFFFF] transition-colors hover:bg-[#BE3E17] disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {loading ? "Analyzing…" : "Analyze Build"}
-                  <ArrowRight className="h-4 w-4" />
+                  {loading ? "Analyzing" : "Analyze"}
                 </button>
               </div>
-            </>
+            </div>
           ) : (
-            <>
-              <div className="flex flex-col gap-2.5 sm:flex-row">
-                <input
-                  type="text"
-                  value={inputValue}
-                  onChange={(e) => setInputValue(e.target.value)}
-                  placeholder={activeModeConfig.placeholder}
-                  disabled={loading}
-                  className="min-w-0 flex-1 rounded-lg border border-slate-800 bg-slate-950 px-3.5 py-2.5 font-mono text-sm text-white placeholder:font-sans placeholder:text-slate-500 focus:border-emerald-500/60 focus:outline-none disabled:opacity-60"
-                />
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-emerald-500 px-5 py-2.5 text-sm font-medium text-slate-950 transition-colors hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {loading ? "Scouting…" : "Scout Builder"}
-                  <ArrowRight className="h-4 w-4" />
-                </button>
-              </div>
-              <p className="text-xs text-slate-500">{activeModeConfig.helper}</p>
-            </>
+            <div className="flex flex-col gap-2.5 sm:flex-row">
+              <input
+                type="text"
+                value={inputValue}
+                onChange={(e) => setInputValue(e.target.value)}
+                placeholder={activeModeConfig.placeholder}
+                disabled={loading}
+                className="min-w-0 flex-1 rounded-sm border border-[#D8D4CA] bg-[#FFFFFF] px-4 py-2.5 font-mono text-sm text-[#141413] placeholder:font-sans placeholder:text-[#96928A] focus:border-[#141413] focus:outline-none disabled:opacity-60"
+              />
+              <button
+                type="submit"
+                disabled={loading}
+                className="shrink-0 rounded-sm bg-[#D94A1E] px-6 py-2.5 text-sm font-medium text-[#FFFFFF] transition-colors hover:bg-[#BE3E17] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {loading ? "Analyzing" : "Analyze"}
+              </button>
+            </div>
           )}
         </form>
 
-        {/* Error Message */}
+        {/* Quiet Inline Examples */}
+        <p className="mt-3.5 text-xs text-[#636059]">
+          <span className="mr-1.5">Examples:</span>
+          {EXAMPLES.map((ex, idx) => (
+            <span key={ex.id}>
+              {idx > 0 && <span className="mx-1.5 text-[#C5C1B7]">·</span>}
+              <button
+                type="button"
+                onClick={() => handleExampleClick(ex)}
+                className="font-mono text-xs text-[#636059] underline decoration-transparent underline-offset-4 transition-colors hover:text-[#141413] hover:decoration-[#D8D4CA]"
+              >
+                {ex.display}
+              </button>
+            </span>
+          ))}
+        </p>
+
+        {/* Error Line */}
         {error && (
-          <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs text-rose-200">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
-            <span className="leading-relaxed">{error}</span>
+          <div className="mt-5 border-t border-r border-b border-[#E4E1D9] border-l-2 border-l-[#D94A1E] bg-[#FFFFFF] px-4 py-3 text-xs leading-relaxed text-[#141413]">
+            {error}
           </div>
         )}
       </section>
 
-      {/* Loading Indicator */}
+      {/* Minimal Loading State */}
       {loading && <LoadingSteps mode={mode} activeStep={loadingStep} />}
 
-      {/* Scorecard Output */}
+      {/* Scorecard Dossier */}
       {!loading && scorecard && <ScorecardView scorecard={scorecard} meta={meta} />}
     </main>
   );

@@ -1,8 +1,7 @@
 "use client";
 
-import { AlertTriangle, Cpu, ExternalLink, Layers, Radio, Compass } from "lucide-react";
-import type { BuilderScorecard, SignalTier } from "@/lib/schema";
-import { SIGNAL_CATEGORY_LIST, type SignalCategoryKey } from "@/lib/signals";
+import type { BuilderScorecard } from "@/lib/schema";
+import { SIGNAL_CATEGORY_LIST } from "@/lib/signals";
 import { ScoreGauge } from "./ScoreGauge";
 import { DimensionCard } from "./DimensionCard";
 import { IntroNotesPanel } from "./IntroNotesPanel";
@@ -16,36 +15,7 @@ interface ScorecardViewProps {
   };
 }
 
-const TIER_BADGE: Record<SignalTier, string> = {
-  "High Signal Builder":
-    "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
-  "Promising Hardware/AI Builder":
-    "border-sky-500/40 bg-sky-500/10 text-sky-300",
-  "Early / Simulation-Only":
-    "border-amber-500/40 bg-amber-500/10 text-amber-300",
-  "Low Physical AI Signal":
-    "border-zinc-600/50 bg-zinc-500/10 text-zinc-300",
-};
-
-const CATEGORY_ICON: Record<SignalCategoryKey, typeof Layers> = {
-  robotics_middleware_and_sim: Layers,
-  autonomy_and_control: Compass,
-  embedded_and_hardware: Cpu,
-  teleop_vision_and_edge_ai: Radio,
-};
-
-const SOURCE_LABEL = {
-  github: "GitHub Profile",
-  project_url: "Project Link",
-  pasted_text: "Pasted Writeup",
-};
-
 export function ScorecardView({ scorecard, meta }: ScorecardViewProps) {
-  const totalSignals = SIGNAL_CATEGORY_LIST.reduce(
-    (sum, cat) => sum + scorecard.detected_stack[cat.key].length,
-    0
-  );
-
   const profileUrl =
     scorecard.profile.profile_url &&
     (scorecard.profile.profile_url.startsWith("http://") ||
@@ -53,150 +23,127 @@ export function ScorecardView({ scorecard, meta }: ScorecardViewProps) {
       ? scorecard.profile.profile_url
       : null;
 
+  const nonEmptyCategories = SIGNAL_CATEGORY_LIST.filter(
+    (cat) => scorecard.detected_stack[cat.key].length > 0
+  );
+
   return (
-    <div className="space-y-6">
-      {/* Top Scorecard Summary */}
-      <div className="rounded-xl border border-slate-800/90 bg-[#0e121a] p-6">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
-          <ScoreGauge score={scorecard.overall_score} tier={scorecard.signal_tier} />
-
-          <div className="min-w-0 flex-1 space-y-2.5">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span
-                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${
-                  TIER_BADGE[scorecard.signal_tier]
-                }`}
+    <article className="space-y-10">
+      {/* Top Band */}
+      <section className="flex flex-col justify-between gap-6 border-t border-[#141413] pt-7 sm:flex-row sm:items-start">
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h2 className="text-2xl font-semibold tracking-tight text-[#141413]">
+              {scorecard.profile.handle_or_name}
+            </h2>
+            {profileUrl && (
+              <a
+                href={profileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-mono text-xs text-[#636059] underline decoration-[#D8D4CA] underline-offset-4 transition-colors hover:text-[#D94A1E] hover:decoration-[#D94A1E]"
               >
-                {scorecard.signal_tier}
-              </span>
-              <span className="rounded-full border border-slate-800 bg-slate-950 px-2.5 py-0.5 font-mono text-[11px] text-slate-400">
-                {SOURCE_LABEL[scorecard.profile.source_type]}
-              </span>
-              {typeof meta?.repos_inspected === "number" && (
-                <span className="font-mono text-[11px] text-slate-500">
-                  {meta.repos_inspected} repos inspected
-                  {typeof meta.skipped_forks === "number" && meta.skipped_forks > 0
-                    ? ` · ${meta.skipped_forks} forks skipped`
-                    : ""}
-                </span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-xl font-semibold tracking-tight text-white">
-                {scorecard.profile.handle_or_name}
-              </h2>
-              {profileUrl && (
-                <a
-                  href={profileUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-mono text-xs text-slate-400 hover:text-emerald-400"
-                >
-                  <span>open source</span>
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              )}
-            </div>
-
-            <p className="max-w-2xl text-sm leading-relaxed text-slate-300">
-              {scorecard.one_line_summary}
-            </p>
+                ↗ {profileUrl.replace(/^https?:\/\/(www\.)?/, "")}
+              </a>
+            )}
           </div>
+
+          <p className="max-w-xl text-[15px] leading-relaxed text-[#636059]">
+            {scorecard.one_line_summary}
+          </p>
+
+          {typeof meta?.repos_inspected === "number" && (
+            <p className="pt-1 font-mono text-[11px] text-[#636059] tabular-nums">
+              {meta.repos_inspected} original repos inspected
+              {typeof meta.skipped_forks === "number" && meta.skipped_forks > 0
+                ? ` · ${meta.skipped_forks} forks skipped`
+                : ""}
+            </p>
+          )}
         </div>
 
-        {/* Grouped Detected Stack Signals */}
-        <div className="mt-6 border-t border-slate-800/80 pt-5">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
-              Detected Stack Signals ({totalSignals})
-            </h3>
-            <span className="font-mono text-[11px] text-slate-500">
-              Analyzed {new Date(scorecard.profile.analyzed_at).toLocaleTimeString([], {
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
-            </span>
-          </div>
+        <ScoreGauge score={scorecard.overall_score} tier={scorecard.signal_tier} />
+      </section>
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {SIGNAL_CATEGORY_LIST.map((cat) => {
-              const Icon = CATEGORY_ICON[cat.key];
-              const tags = scorecard.detected_stack[cat.key];
-              return (
+      {/* Detected Stack — 2-Column Spec Table */}
+      {nonEmptyCategories.length > 0 && (
+        <section>
+          <h3 className="mb-3 font-mono text-[11px] font-medium uppercase tracking-wider text-[#636059]">
+            Detected Stack
+          </h3>
+          <div className="border-t border-b border-[#E4E1D9] bg-[#FFFFFF]">
+            <dl className="divide-y divide-[#E4E1D9]">
+              {nonEmptyCategories.map((cat) => (
                 <div
                   key={cat.key}
-                  className="rounded-lg border border-slate-800/80 bg-slate-950/60 p-3"
+                  className="grid grid-cols-1 gap-3 px-5 py-3.5 sm:grid-cols-[220px_1fr] sm:items-baseline sm:gap-6"
                 >
-                  <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-300">
-                    <Icon className="h-3.5 w-3.5 text-emerald-400/80" />
-                    <span className="truncate">{cat.shortLabel}</span>
-                  </div>
-                  {tags.length === 0 ? (
-                    <span className="text-[11px] text-slate-600">None detected</span>
-                  ) : (
-                    <div className="flex flex-wrap gap-1.5">
-                      {tags.map((tag) => (
-                        <span
-                          key={tag}
-                          className="rounded border border-slate-800 bg-slate-900 px-1.5 py-0.5 font-mono text-[11px] text-slate-200"
-                        >
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                  <dt className="font-mono text-[11px] uppercase tracking-wider text-[#636059]">
+                    {cat.label}
+                  </dt>
+                  <dd className="flex flex-wrap gap-1.5">
+                    {scorecard.detected_stack[cat.key].map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded-sm border border-[#E4E1D9] bg-[#F6F5F1] px-2 py-0.5 font-mono text-xs text-[#141413]"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </dd>
                 </div>
-              );
-            })}
+              ))}
+            </dl>
           </div>
-        </div>
-      </div>
+        </section>
+      )}
 
-      {/* 2x2 Dimension Grid */}
-      <div className="grid gap-4 md:grid-cols-2">
-        <DimensionCard
-          title="Hardware & Robotics Depth"
-          subtitle="Real physical builds, CAD/PCB, firmware, and middleware depth"
-          dimension={scorecard.dimensions.hardware_and_robotics_depth}
-        />
-        <DimensionCard
-          title="Shipped Proof of Work"
-          subtitle="Complete artifacts, runnable setups, launch files, and demos"
-          dimension={scorecard.dimensions.shipped_proof_of_work}
-        />
-        <DimensionCard
-          title="Stack Relevance"
-          subtitle="Fit across ROS 2, autonomy, embedded buses, and edge AI"
-          dimension={scorecard.dimensions.stack_relevance}
-        />
-        <DimensionCard
-          title="Builder Velocity"
-          subtitle="Commit cadence, recency, and original shipping frequency"
-          dimension={scorecard.dimensions.builder_velocity}
-        />
-      </div>
+      {/* Evaluation Dimensions — 2x2 Hairline Grid */}
+      <section>
+        <h3 className="mb-3 font-mono text-[11px] font-medium uppercase tracking-wider text-[#636059]">
+          Evaluation Dimensions
+        </h3>
+        <div className="grid grid-cols-1 gap-px border border-[#E4E1D9] bg-[#E4E1D9] md:grid-cols-2">
+          <DimensionCard
+            title="Hardware & Robotics Depth"
+            dimension={scorecard.dimensions.hardware_and_robotics_depth}
+          />
+          <DimensionCard
+            title="Shipped Proof of Work"
+            dimension={scorecard.dimensions.shipped_proof_of_work}
+          />
+          <DimensionCard
+            title="Stack Relevance"
+            dimension={scorecard.dimensions.stack_relevance}
+          />
+          <DimensionCard
+            title="Builder Velocity"
+            dimension={scorecard.dimensions.builder_velocity}
+          />
+        </div>
+      </section>
 
       {/* Gaps & Caveats */}
       {scorecard.gaps_or_caveats.length > 0 && (
-        <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-5">
-          <div className="flex items-center gap-2 text-sm font-semibold text-amber-300">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            <h3>Gaps &amp; Caveats</h3>
+        <section>
+          <h3 className="mb-3 font-mono text-[11px] font-medium uppercase tracking-wider text-[#636059]">
+            Gaps &amp; Caveats
+          </h3>
+          <div className="border-t border-r border-b border-[#E4E1D9] border-l-2 border-l-[#D94A1E] bg-[#FFFFFF] px-6 py-5">
+            <ul className="space-y-2 text-sm leading-relaxed text-[#141413]">
+              {scorecard.gaps_or_caveats.map((gap, i) => (
+                <li key={i} className="flex gap-3">
+                  <span className="mt-2 h-1 w-1 shrink-0 bg-[#636059]" />
+                  <span>{gap}</span>
+                </li>
+              ))}
+            </ul>
           </div>
-          <ul className="mt-3 space-y-1.5 text-xs leading-relaxed text-amber-100/90">
-            {scorecard.gaps_or_caveats.map((gap, i) => (
-              <li key={i} className="flex gap-2">
-                <span className="mt-1 h-1 w-1 shrink-0 rounded-full bg-amber-400" />
-                <span>{gap}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        </section>
       )}
 
-      {/* Intro Note Drafts */}
+      {/* Intro Note */}
       <IntroNotesPanel notes={scorecard.intro_notes} />
-    </div>
+    </article>
   );
 }

@@ -1,18 +1,28 @@
 @import "tailwindcss";
 
-:root {
-  color-scheme: dark;
+@theme inline {
+  --font-sans: var(--font-plus-jakarta), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-ibm-plex-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-@theme inline {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
-    "Courier New", monospace;
+:root {
+  color-scheme: light;
 }
 
 body {
-  background-color: #090b10;
-  color: #e6ebf5;
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  background-color: #f6f5f1;
+  color: #141413;
+}
+
+@keyframes indeterminate-bar {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+.animate-indeterminate {
+  animation: indeterminate-bar 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
