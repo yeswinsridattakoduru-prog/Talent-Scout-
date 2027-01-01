@@ -7,9 +7,11 @@ import {
   type SourceType,
 } from "@/lib/schema";
 import {
+  extractGitHubRepoRef,
   GitHubNotFoundError,
   GitHubRateLimitError,
   inspectGitHubProfile,
+  inspectSingleGitHubRepo,
   type GitHubInspectionResult,
 } from "@/lib/github";
 import { fetchProjectUrl } from "@/lib/fetch-project";
@@ -23,7 +25,37 @@ const AnalyzeRequestSchema = z.object({
   input: z.string().min(1, "Please provide input to analyze."),
   label: z.string().optional(),
   sourceUrl: z.string().optional(),
+  problemStatement: z.string().optional(),
 });
+
+const problemStatementFitGeminiSchema = {
+  type: Type.OBJECT,
+  required: ["fit_score", "fit_verdict", "summary", "requirements_checklist"],
+  properties: {
+    fit_score: { type: Type.INTEGER },
+    fit_verdict: {
+      type: Type.STRING,
+      enum: ["Strong Fit", "Partial Fit", "Weak Fit"],
+    },
+    summary: { type: Type.STRING },
+    requirements_checklist: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        required: ["requirement", "status", "evidence_note"],
+        properties: {
+          requirement: { type: Type.STRING },
+          status: {
+            type: Type.STRING,
+            enum: ["Met", "Partial", "Missing"],
+          },
+          evidence_note: { type: Type.STRING },
+          evidence_url: { type: Type.STRING },
+        },
+      },
+    },
+  },
+};
 
 const geminiResponseSchema = {
   type: Type.OBJECT,
@@ -240,6 +272,44 @@ function sanitizeUrlList(
     referenced_artifact_url: sanitize(note.referenced_artifact_url),
   }));
 
+  let nextProblemFit = scorecard.problem_statement_fit;
+  if (nextProblemFit) {
+    nextProblemFit = {
+      ...nextProblemFit,
+      fit_score: clampInt(nextProblemFit.fit_score, 0, 100),
+      summary:
+        nextProblemFit.summary.length > 200
+          ? `${nextProblemFit.summary.slice(0, 197).trimEnd()}...`
+          : nextProblemFit.summary,
+      requirements_checklist: nextProblemFit.requirements_checklist
+        .slice(0, 6)
+        .map((item) => {
+          const rawUrl = item.evidence_url?.trim() ?? "";
+          let validUrl: string | undefined;
+          if (rawUrl && allowed.has(rawUrl)) {
+            validUrl = rawUrl;
+          } else if (rawUrl) {
+            const stripped = rawUrl.replace(/\/$/, "");
+            for (const candidate of allowed) {
+              if (candidate.replace(/\/$/, "") === stripped) {
+                validUrl = candidate;
+                break;
+              }
+            }
+          }
+          if (validUrl && !/^https?:\/\//i.test(validUrl)) {
+            validUrl = undefined;
+          }
+          return {
+            requirement: item.requirement,
+            status: item.status,
+            evidence_note: item.evidence_note,
+            ...(validUrl ? { evidence_url: validUrl } : {}),
+          };
+        }),
+    };
+  }
+
   const overallScore = clampInt(
     nextDimensions.hardware_and_robotics_depth.score +
     nextDimensions.shipped_proof_of_work.score +
@@ -261,6 +331,7 @@ function sanitizeUrlList(
     dimensions: nextDimensions,
     gaps_or_caveats: scorecard.gaps_or_caveats.slice(0, 4),
     intro_notes: nextNotes,
+    ...(nextProblemFit ? { problem_statement_fit: nextProblemFit } : {}),
   };
 }
 
@@ -305,7 +376,28 @@ function buildGitHubContext(gh: GitHubInspectionResult): string {
   );
 }
 
-function buildSystemInstruction(sourceType: SourceType, analyzedAt: string): string {
+function buildSystemInstruction(
+  sourceType: SourceType,
+  analyzedAt: string,
+  hasProblemStatement: boolean
+): string {
+  const problemInstruction = hasProblemStatement
+    ? `
+
+PROBLEM STATEMENT / RUBRIC EVALUATION:
+11. A problem statement or rubric is provided. Extract 3-6 concrete, verifiable requirements from it.
+12. Populate "problem_statement_fit" with:
+    - fit_score (0-100 integer reflecting how completely the project satisfies the rubric based strictly on verified evidence)
+    - fit_verdict: "Strong Fit" (75-100), "Partial Fit" (40-74), or "Weak Fit" (0-39)
+    - summary: factual 1-2 sentence synthesis (max 200 characters)
+    - requirements_checklist: 3-6 items, each with:
+      * requirement: concise requirement extracted from the problem statement
+      * status: "Met", "Partial", or "Missing" (grade strictly against fetched artifacts; if there is no evidence, mark "Missing")
+      * evidence_note: short factual explanation referencing exact files, commits, or details present in the data
+      * evidence_url: ONLY set if a verbatim URL from allowed_urls directly backs this requirement (omit otherwise — never invent URLs or file paths)
+13. Tailor all 3 "intro_notes" to reference how the project addresses (or partially addresses) the problem statement while keeping the tone understated and buzzword-free.`
+    : "";
+
   return `You are a sharp, pragmatic technical scout evaluating robotics, embedded systems, and Physical AI builders.
 
 STRICT EVIDENCE RULES:
@@ -330,7 +422,7 @@ STRICT EVIDENCE RULES:
    - Reference a specific repo, file, commit, or hardware detail from the provided data.
    - Set referenced_artifact_url to a verbatim URL from allowed_urls (or "" if none exist).
 9. Use source_type="${sourceType}" and analyzed_at="${analyzedAt}".
-10. Keep detected_stack populated with the matched tags from the provided signal data (you may include any additional exact tags from the 4 configured categories that clearly appear in the data, never hallucinate ones that aren't there).`;
+10. Keep detected_stack populated with the matched tags from the provided signal data (you may include any additional exact tags from the 4 configured categories that clearly appear in the data, never hallucinate ones that aren't there).${problemInstruction}`;
 }
 
 export async function POST(request: NextRequest) {
@@ -349,7 +441,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { mode, input, label, sourceUrl } = parsedReq.data;
+  const { mode, input, label, sourceUrl, problemStatement } = parsedReq.data;
+  const trimmedProblem = problemStatement?.trim().slice(0, 4000) || "";
+  const hasProblemStatement = trimmedProblem.length > 0;
   const apiKey = process.env.GEMINI_API_KEY?.trim();
 
   if (!apiKey) {
@@ -387,36 +481,77 @@ export async function POST(request: NextRequest) {
         rate_limit_remaining: gh.rate_limit_remaining,
       };
     } else if (mode === "project_url") {
-      const project = await fetchProjectUrl(input);
-      if (project.needsManualPaste) {
-        return NextResponse.json({
-          needsManualPaste: true,
-          url: project.url,
-          title: project.title,
-          reason: project.reason,
-          extracted_github_urls: project.extracted_github_urls,
-        });
-      }
+      const ghRepoRef = extractGitHubRepoRef(input);
+      if (ghRepoRef) {
+        const single = await inspectSingleGitHubRepo(ghRepoRef.owner, ghRepoRef.repo);
+        allowedUrls = single.allowed_urls;
+        fallbackUrl = single.repo.html_url;
+        detectedStack = single.detected_stack;
+        promptContext = JSON.stringify(
+          {
+            source_kind: "github_single_repository",
+            repository: {
+              name: single.repo.name,
+              full_name: single.repo.full_name,
+              url: single.repo.html_url,
+              description: single.repo.description,
+              language: single.repo.language,
+              topics: single.repo.topics,
+              stars: single.repo.stargazers_count,
+              forks: single.repo.forks_count,
+              default_branch: single.repo.default_branch,
+              pushed_at: single.repo.pushed_at,
+              created_at: single.repo.created_at,
+              recent_commits_count: single.repo.recent_commits_count,
+              latest_commit_dates: single.repo.latest_commit_dates.slice(0, 8),
+              commit_samples: single.repo.commit_samples,
+              matched_files: single.repo.matched_files,
+              detected_stack: single.repo.detected_stack,
+              readme_excerpt: single.repo.readme_excerpt,
+            },
+            detected_stack_summary: single.detected_stack,
+            allowed_urls: single.allowed_urls,
+          },
+          null,
+          2
+        );
+        meta = {
+          repos_inspected: 1,
+          project_url: single.repo.html_url,
+          rate_limit_remaining: single.rate_limit_remaining,
+        };
+      } else {
+        const project = await fetchProjectUrl(input);
+        if (project.needsManualPaste) {
+          return NextResponse.json({
+            needsManualPaste: true,
+            url: project.url,
+            title: project.title,
+            reason: project.reason,
+            extracted_github_urls: project.extracted_github_urls,
+          });
+        }
 
-      allowedUrls = [project.url, ...project.extracted_github_urls];
-      fallbackUrl = project.url;
-      detectedStack = project.detected_stack;
-      promptContext = JSON.stringify(
-        {
+        allowedUrls = [project.url, ...project.extracted_github_urls];
+        fallbackUrl = project.url;
+        detectedStack = project.detected_stack;
+        promptContext = JSON.stringify(
+          {
+            project_url: project.url,
+            page_title: project.title,
+            detected_stack_summary: project.detected_stack,
+            extracted_github_links: project.extracted_github_urls,
+            allowed_urls: allowedUrls,
+            page_text: project.text,
+          },
+          null,
+          2
+        );
+        meta = {
           project_url: project.url,
-          page_title: project.title,
-          detected_stack_summary: project.detected_stack,
-          extracted_github_links: project.extracted_github_urls,
-          allowed_urls: allowedUrls,
-          page_text: project.text,
-        },
-        null,
-        2
-      );
-      meta = {
-        project_url: project.url,
-        extracted_github_urls: project.extracted_github_urls,
-      };
+          extracted_github_urls: project.extracted_github_urls,
+        };
+      }
     } else {
       const trimmedText = input.trim().slice(0, 16000);
       if (trimmedText.length < 30) {
@@ -470,13 +605,28 @@ export async function POST(request: NextRequest) {
   try {
     const ai = new GoogleGenAI({ apiKey });
     const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
+    const activeSchema = hasProblemStatement
+      ? {
+          ...geminiResponseSchema,
+          required: [...geminiResponseSchema.required, "problem_statement_fit"],
+          properties: {
+            ...geminiResponseSchema.properties,
+            problem_statement_fit: problemStatementFitGeminiSchema,
+          },
+        }
+      : geminiResponseSchema;
+
+    const userPrompt = hasProblemStatement
+      ? `Analyze this builder / project evidence against the provided problem statement and return a strictly grounded BuilderScorecard JSON object including problem_statement_fit.\n\nPROBLEM STATEMENT / RUBRIC:\n${trimmedProblem}\n\nEVIDENCE DATA:\n${promptContext}`
+      : `Analyze this builder / project evidence and return a strictly grounded BuilderScorecard JSON object.\n\nEVIDENCE DATA:\n${promptContext}`;
+
     const response = await ai.models.generateContent({
       model,
-      contents: `Analyze this builder / project evidence and return a strictly grounded BuilderScorecard JSON object.\n\nEVIDENCE DATA:\n${promptContext}`,
+      contents: userPrompt,
       config: {
-        systemInstruction: buildSystemInstruction(mode, analyzedAt),
+        systemInstruction: buildSystemInstruction(mode, analyzedAt, hasProblemStatement),
         responseMimeType: "application/json",
-        responseSchema: geminiResponseSchema,
+        responseSchema: activeSchema,
         temperature: 0.25,
       },
     });
@@ -527,6 +677,41 @@ export async function POST(request: NextRequest) {
               dimObj.score = clampInt(dimObj.score, 0, 25);
             }
           }
+        }
+      }
+      if (!hasProblemStatement) {
+        delete draft.problem_statement_fit;
+      } else if (
+        draft.problem_statement_fit &&
+        typeof draft.problem_statement_fit === "object"
+      ) {
+        const fit = draft.problem_statement_fit as Record<string, unknown>;
+        if (typeof fit.fit_score === "number") {
+          fit.fit_score = clampInt(fit.fit_score, 0, 100);
+        }
+        if (typeof fit.summary === "string" && fit.summary.length > 200) {
+          fit.summary = `${fit.summary.slice(0, 197).trimEnd()}...`;
+        }
+        if (Array.isArray(fit.requirements_checklist)) {
+          fit.requirements_checklist = fit.requirements_checklist
+            .slice(0, 6)
+            .map((rawItem) => {
+              if (!rawItem || typeof rawItem !== "object") return rawItem;
+              const item = { ...(rawItem as Record<string, unknown>) };
+              const urlVal =
+                typeof item.evidence_url === "string" ? item.evidence_url.trim() : "";
+              if (!urlVal || !/^https?:\/\//i.test(urlVal)) {
+                delete item.evidence_url;
+              } else {
+                try {
+                  new URL(urlVal);
+                  item.evidence_url = urlVal;
+                } catch {
+                  delete item.evidence_url;
+                }
+              }
+              return item;
+            });
         }
       }
     }

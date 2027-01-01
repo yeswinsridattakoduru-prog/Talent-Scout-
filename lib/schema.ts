@@ -28,6 +28,22 @@ export const IntroNoteSchema = z.object({
   referenced_artifact_url: z.string(),
 });
 
+export const RequirementStatusSchema = z.enum(["Met", "Partial", "Missing"]);
+
+export const RequirementChecklistItemSchema = z.object({
+  requirement: z.string().min(1),
+  status: RequirementStatusSchema,
+  evidence_note: z.string().min(1),
+  evidence_url: z.string().url().optional(),
+});
+
+export const ProblemStatementFitSchema = z.object({
+  fit_score: z.number().int().min(0).max(100),
+  fit_verdict: z.enum(["Strong Fit", "Partial Fit", "Weak Fit"]),
+  summary: z.string().min(1).max(200),
+  requirements_checklist: z.array(RequirementChecklistItemSchema).max(6),
+});
+
 export const BuilderScorecardSchema = z.object({
   profile: z.object({
     handle_or_name: z.string().min(1),
@@ -52,6 +68,7 @@ export const BuilderScorecardSchema = z.object({
   }),
   gaps_or_caveats: z.array(z.string()).max(4),
   intro_notes: z.array(IntroNoteSchema).length(3),
+  problem_statement_fit: ProblemStatementFitSchema.optional(),
 });
 
 export type BuilderScorecard = z.infer<typeof BuilderScorecardSchema>;
@@ -60,3 +77,6 @@ export type SourceType = z.infer<typeof SourceTypeSchema>;
 export type EvidenceItem = z.infer<typeof EvidenceItemSchema>;
 export type DimensionScore = z.infer<typeof DimensionScoreSchema>;
 export type IntroNote = z.infer<typeof IntroNoteSchema>;
+export type RequirementStatus = z.infer<typeof RequirementStatusSchema>;
+export type RequirementChecklistItem = z.infer<typeof RequirementChecklistItemSchema>;
+export type ProblemStatementFit = z.infer<typeof ProblemStatementFitSchema>;

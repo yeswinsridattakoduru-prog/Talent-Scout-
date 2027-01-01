@@ -463,3 +463,251 @@ export async function inspectGitHubProfile(input: string): Promise<GitHubInspect
     rate_limit_remaining: rateRemaining,
   };
 }
+
+/**
+ * Parse a URL pointing to a single GitHub repository (github.com/<owner>/<repo>).
+ * Returns null for profile URLs, non-GitHub URLs, or reserved GitHub routes.
+ */
+export function extractGitHubRepoRef(
+  rawUrl: string
+): { owner: string; repo: string } | null {
+  const trimmed = rawUrl.trim();
+  const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(normalized);
+  } catch {
+    return null;
+  }
+
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  if (host !== "github.com") return null;
+
+  const segments = parsed.pathname.split("/").filter(Boolean);
+  if (segments.length < 2) return null;
+
+  const owner = segments[0];
+  const rawRepo = segments[1].replace(/\.git$/i, "");
+  if (!owner || !rawRepo) return null;
+
+  const reserved = new Set([
+    "features",
+    "pricing",
+    "about",
+    "enterprise",
+    "login",
+    "signup",
+    "security",
+    "topics",
+    "explore",
+    "sponsors",
+    "settings",
+    "orgs",
+  ]);
+  if (reserved.has(owner.toLowerCase())) return null;
+
+  return { owner, repo: rawRepo };
+}
+
+export interface SingleRepoInspectionResult {
+  repo: InspectedRepo;
+  detected_stack: DetectedStack;
+  verified_artifacts: VerifiedArtifact[];
+  allowed_urls: string[];
+  rate_limit_remaining: number | null;
+}
+
+/**
+ * Deeply inspect a single public GitHub repository (metadata, file tree,
+ * recent commits, and README) via the GitHub REST API.
+ */
+export async function inspectSingleGitHubRepo(
+  owner: string,
+  repoName: string
+): Promise<SingleRepoInspectionResult> {
+  const repoRes = await githubFetch<RawGitHubRepo>(
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}`
+  );
+  const repo = repoRes.data;
+  let rateRemaining = repoRes.remaining;
+
+  const { score: initialScore, stack: initialStack } = scoreRepoForSelection(repo);
+  let repoStack: DetectedStack = initialStack;
+  const matchedFilesMap = new Map<string, { path: string; url: string; signals: Set<string> }>();
+  const commitSamples: Array<{ sha: string; message: string; date: string; url: string }> = [];
+  let recentCommitsCount = 0;
+  let latestCommitDates: string[] = [];
+  let readmeExcerpt = "";
+  const allowedUrlsSet = new Set<string>([repo.html_url]);
+  const verifiedArtifacts: VerifiedArtifact[] = [
+    {
+      repo_name: repo.name,
+      artifact_label: repo.full_name,
+      url: repo.html_url,
+      signal_matched: "repo",
+      kind: "repo",
+    },
+  ];
+
+  // Fetch recursive git tree
+  try {
+    const treeRes = await githubFetch<{ tree: RawTreeEntry[]; truncated?: boolean }>(
+      `https://api.github.com/repos/${repo.full_name}/git/trees/${encodeURIComponent(
+        repo.default_branch
+      )}?recursive=1`
+    );
+    rateRemaining = treeRes.remaining ?? rateRemaining;
+
+    const treeEntries = treeRes.data.tree ?? [];
+    const treeSet: Record<string, Set<string>> = {
+      robotics_middleware_and_sim: new Set(),
+      autonomy_and_control: new Set(),
+      embedded_and_hardware: new Set(),
+      teleop_vision_and_edge_ai: new Set(),
+    };
+
+    for (const entry of treeEntries) {
+      if (entry.type !== "blob") continue;
+      const matches = matchFilePathSignals(entry.path);
+      if (matches.length === 0) continue;
+
+      const fileUrl = `${repo.html_url}/blob/${encodeURIComponent(
+        repo.default_branch
+      )}/${encodePathForUrl(entry.path)}`;
+
+      for (const m of matches) {
+        treeSet[m.category].add(m.signal);
+        const existing = matchedFilesMap.get(entry.path);
+        if (existing) {
+          existing.signals.add(m.signal);
+        } else {
+          matchedFilesMap.set(entry.path, {
+            path: entry.path,
+            url: fileUrl,
+            signals: new Set([m.signal]),
+          });
+        }
+      }
+    }
+
+    const treeStack = emptyDetectedStack();
+    treeStack.robotics_middleware_and_sim = Array.from(treeSet.robotics_middleware_and_sim);
+    treeStack.autonomy_and_control = Array.from(treeSet.autonomy_and_control);
+    treeStack.embedded_and_hardware = Array.from(treeSet.embedded_and_hardware);
+    treeStack.teleop_vision_and_edge_ai = Array.from(treeSet.teleop_vision_and_edge_ai);
+    repoStack = mergeDetectedStacks(repoStack, treeStack);
+  } catch (err) {
+    if (err instanceof GitHubRateLimitError) throw err;
+  }
+
+  // Fetch recent commits (up to 15 for single-repo mode)
+  try {
+    const commitsRes = await githubFetch<RawCommit[]>(
+      `https://api.github.com/repos/${repo.full_name}/commits?per_page=15`
+    );
+    rateRemaining = commitsRes.remaining ?? rateRemaining;
+
+    const commits = commitsRes.data ?? [];
+    recentCommitsCount = commits.length;
+    latestCommitDates = commits
+      .map((c) => c.commit.author?.date ?? c.commit.committer?.date ?? "")
+      .filter(Boolean);
+
+    for (const c of commits.slice(0, 8)) {
+      const firstLine = (c.commit.message ?? "").split("\n")[0].slice(0, 110);
+      const shortSha = c.sha.slice(0, 7);
+      const date = c.commit.author?.date ?? c.commit.committer?.date ?? "";
+      commitSamples.push({ sha: shortSha, message: firstLine, date, url: c.html_url });
+      allowedUrlsSet.add(c.html_url);
+
+      const commitStack = matchTextSignals(firstLine);
+      repoStack = mergeDetectedStacks(repoStack, commitStack);
+      verifiedArtifacts.push({
+        repo_name: repo.name,
+        artifact_label: `commit ${shortSha}: ${firstLine}`,
+        url: c.html_url,
+        signal_matched: "recent commit",
+        kind: "commit",
+      });
+    }
+  } catch (err) {
+    if (err instanceof GitHubRateLimitError) throw err;
+  }
+
+  // Fetch README (larger excerpt for single-repo evaluation)
+  try {
+    const readmeRes = await githubFetch<{
+      content?: string;
+      encoding?: string;
+      html_url?: string;
+    }>(`https://api.github.com/repos/${repo.full_name}/readme`);
+    rateRemaining = readmeRes.remaining ?? rateRemaining;
+    if (readmeRes.data.content && readmeRes.data.encoding === "base64") {
+      const decoded = Buffer.from(readmeRes.data.content, "base64").toString("utf-8");
+      readmeExcerpt = decoded.replace(/\s+/g, " ").trim().slice(0, 3500);
+      const readmeStack = matchTextSignals(decoded.slice(0, 12000));
+      repoStack = mergeDetectedStacks(repoStack, readmeStack);
+      if (readmeRes.data.html_url) {
+        allowedUrlsSet.add(readmeRes.data.html_url);
+      }
+    }
+  } catch (err) {
+    if (err instanceof GitHubRateLimitError) throw err;
+  }
+
+  const matchedFiles = Array.from(matchedFilesMap.values())
+    .map((f) => ({
+      path: f.path,
+      url: f.url,
+      signals: Array.from(f.signals),
+    }))
+    .sort((a, b) => b.signals.length - a.signals.length || a.path.length - b.path.length)
+    .slice(0, 24);
+
+  for (const file of matchedFiles) {
+    allowedUrlsSet.add(file.url);
+    verifiedArtifacts.push({
+      repo_name: repo.name,
+      artifact_label: file.path,
+      url: file.url,
+      signal_matched: file.signals[0] ?? "artifact",
+      kind: "file",
+    });
+  }
+
+  const totalSignalsInRepo = SIGNAL_CATEGORY_LIST.reduce(
+    (sum, cat) => sum + repoStack[cat.key].length,
+    0
+  );
+
+  const inspectedRepo: InspectedRepo = {
+    name: repo.name,
+    full_name: repo.full_name,
+    html_url: repo.html_url,
+    description: repo.description,
+    language: repo.language,
+    topics: repo.topics ?? [],
+    stargazers_count: repo.stargazers_count,
+    forks_count: repo.forks_count,
+    default_branch: repo.default_branch,
+    pushed_at: repo.pushed_at,
+    created_at: repo.created_at,
+    updated_at: repo.updated_at,
+    recent_commits_count: recentCommitsCount,
+    latest_commit_dates: latestCommitDates,
+    commit_samples: commitSamples,
+    matched_files: matchedFiles,
+    detected_stack: repoStack,
+    relevance_score: initialScore + totalSignalsInRepo * 8,
+    readme_excerpt: readmeExcerpt,
+  };
+
+  return {
+    repo: inspectedRepo,
+    detected_stack: repoStack,
+    verified_artifacts: verifiedArtifacts,
+    allowed_urls: Array.from(allowedUrlsSet),
+    rate_limit_remaining: rateRemaining,
+  };
+}

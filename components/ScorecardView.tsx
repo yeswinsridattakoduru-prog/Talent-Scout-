@@ -1,6 +1,10 @@
 "use client";
 
-import type { BuilderScorecard } from "@/lib/schema";
+import type {
+  BuilderScorecard,
+  ProblemStatementFit,
+  RequirementStatus,
+} from "@/lib/schema";
 import { SIGNAL_CATEGORY_LIST } from "@/lib/signals";
 import { ScoreGauge } from "./ScoreGauge";
 import { DimensionCard } from "./DimensionCard";
@@ -13,6 +17,117 @@ interface ScorecardViewProps {
     skipped_forks?: number;
     rate_limit_remaining?: number | null;
   };
+}
+
+const STATUS_STYLE: Record<RequirementStatus, string> = {
+  Met: "border-[#141413] bg-[#141413] text-[#FFFFFF]",
+  Partial: "border-[#D94A1E] bg-[#FFFFFF] text-[#D94A1E]",
+  Missing: "border-[#D8D4CA] bg-[#F6F5F1] text-[#636059]",
+};
+
+function formatArtifactPath(url: string): string {
+  try {
+    const parsed = new URL(url);
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    if (parsed.hostname.toLowerCase().replace(/^www\./, "") === "github.com") {
+      if (parts.length >= 4 && parts[2] === "blob") {
+        // repo/file
+        return `${parts[1]}/${parts.slice(4).join("/")}`;
+      }
+      if (parts.length >= 4 && parts[2] === "commit") {
+        return `${parts[1]}/${parts[3].slice(0, 7)}`;
+      }
+      if (parts.length >= 2) {
+        return `${parts[0]}/${parts[1]}`;
+      }
+    }
+    return parsed.hostname + (parts.length > 0 ? `/${parts.slice(-1)[0]}` : "");
+  } catch {
+    return url.replace(/^https?:\/\/(www\.)?/, "");
+  }
+}
+
+function ProblemFitSection({ fit }: { fit: ProblemStatementFit }) {
+  const isStrong = fit.fit_verdict === "Strong Fit";
+  return (
+    <section>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h3 className="font-mono text-[11px] font-medium uppercase tracking-wider text-[#636059]">
+          Problem Statement Fit
+        </h3>
+        <div className="flex items-center gap-3">
+          <span className="font-mono text-sm text-[#636059] tabular-nums">
+            <span
+              className={`font-semibold ${
+                isStrong ? "text-[#D94A1E]" : "text-[#141413]"
+              }`}
+            >
+              {fit.fit_score}
+            </span>
+            {" / 100"}
+          </span>
+          <span
+            className={`rounded-sm border px-2 py-0.5 font-mono text-[11px] font-medium uppercase tracking-wide ${
+              isStrong
+                ? "border-[#D94A1E] text-[#D94A1E]"
+                : fit.fit_verdict === "Partial Fit"
+                  ? "border-[#141413] text-[#141413]"
+                  : "border-[#D8D4CA] text-[#636059]"
+            }`}
+          >
+            {fit.fit_verdict}
+          </span>
+        </div>
+      </div>
+
+      <div className="border border-[#E4E1D9] bg-[#FFFFFF]">
+        <div className="border-b border-[#E4E1D9] px-5 py-4">
+          <p className="text-sm leading-relaxed text-[#141413]">{fit.summary}</p>
+        </div>
+
+        <ul className="divide-y divide-[#E4E1D9]">
+          {fit.requirements_checklist.map((item, idx) => (
+            <li
+              key={`${item.requirement}-${idx}`}
+              className="grid grid-cols-1 gap-3 px-5 py-3.5 sm:grid-cols-[1fr_auto] sm:items-start sm:gap-6"
+            >
+              <div className="min-w-0 space-y-1">
+                <p className="text-sm font-medium text-[#141413]">
+                  {item.requirement}
+                </p>
+                <p className="text-xs leading-relaxed text-[#636059]">
+                  {item.evidence_note}
+                </p>
+                {item.evidence_url && (
+                  <div className="pt-0.5">
+                    <a
+                      href={item.evidence_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex max-w-full items-baseline gap-1 font-mono text-xs text-[#141413] transition-colors hover:text-[#D94A1E]"
+                    >
+                      <span className="shrink-0 text-[#636059]">↗</span>
+                      <span className="truncate underline decoration-[#D8D4CA] underline-offset-4 hover:decoration-[#D94A1E]">
+                        {formatArtifactPath(item.evidence_url)}
+                      </span>
+                    </a>
+                  </div>
+                )}
+              </div>
+
+              <span
+                className={`inline-block w-fit shrink-0 rounded-sm border px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider ${
+                  STATUS_STYLE[item.status]
+                }`}
+              >
+                {item.status.toUpperCase()}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
 }
 
 export function ScorecardView({ scorecard, meta }: ScorecardViewProps) {
@@ -64,6 +179,11 @@ export function ScorecardView({ scorecard, meta }: ScorecardViewProps) {
 
         <ScoreGauge score={scorecard.overall_score} tier={scorecard.signal_tier} />
       </section>
+
+      {/* Problem Statement Fit (only when rubric provided) */}
+      {scorecard.problem_statement_fit && (
+        <ProblemFitSection fit={scorecard.problem_statement_fit} />
+      )}
 
       {/* Detected Stack — 2-Column Spec Table */}
       {nonEmptyCategories.length > 0 && (

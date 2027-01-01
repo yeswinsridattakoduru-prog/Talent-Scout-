@@ -76,11 +76,21 @@ const EXAMPLES: Array<{
   },
 ];
 
+const SAMPLE_PROBLEM_PRESET = {
+  display: "Sample Problem + Repo",
+  mode: "project_url" as SourceType,
+  value: "https://github.com/SteveMacenski/slam_toolbox",
+  problemStatement:
+    "Build a ROS 2 2D SLAM and mapping package suitable for real-world mobile robots. Must include CMake/package.xml ROS 2 build configuration, launch files for deployment, serialization or pose-graph optimization support, and clear documentation for hardware integration. Bonus: active maintenance and Docker or Nav2 integration.",
+};
+
 export default function HomePage() {
   const [mode, setMode] = useState<SourceType>("github");
   const [inputValue, setInputValue] = useState("");
   const [projectLabel, setProjectLabel] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
+  const [problemOpen, setProblemOpen] = useState(false);
+  const [problemStatement, setProblemStatement] = useState("");
 
   const [loading, setLoading] = useState(false);
   const [loadingStep, setLoadingStep] = useState(0);
@@ -129,6 +139,17 @@ export default function HomePage() {
     setManualFallback(null);
   };
 
+  const handleSampleProblemClick = () => {
+    setMode(SAMPLE_PROBLEM_PRESET.mode);
+    setInputValue(SAMPLE_PROBLEM_PRESET.value);
+    setProjectLabel("");
+    setSourceUrl("");
+    setProblemStatement(SAMPLE_PROBLEM_PRESET.problemStatement);
+    setProblemOpen(true);
+    setError(null);
+    setManualFallback(null);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = inputValue.trim();
@@ -160,6 +181,7 @@ export default function HomePage() {
             mode === "pasted_text" ? projectLabel.trim() || undefined : undefined,
           sourceUrl:
             mode === "pasted_text" ? sourceUrl.trim() || undefined : undefined,
+          problemStatement: problemStatement.trim() || undefined,
         }),
       });
 
@@ -353,6 +375,37 @@ export default function HomePage() {
               </button>
             </div>
           )}
+
+          {/* Optional Collapsible Problem Statement / Rubric */}
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => setProblemOpen((prev) => !prev)}
+              aria-expanded={problemOpen}
+              className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-[#636059] transition-colors hover:text-[#141413]"
+            >
+              <span>{problemOpen ? "−" : "+"}</span>
+              <span>Problem Statement / Rubric (Optional)</span>
+              {!problemOpen && problemStatement.trim().length > 0 && (
+                <span className="rounded-sm border border-[#D94A1E] px-1.5 py-0 text-[10px] text-[#D94A1E]">
+                  Set
+                </span>
+              )}
+            </button>
+
+            {problemOpen && (
+              <div className="mt-2">
+                <textarea
+                  rows={3}
+                  value={problemStatement}
+                  onChange={(e) => setProblemStatement(e.target.value)}
+                  placeholder="Paste a hackathon problem statement or role requirement to score solution fit..."
+                  disabled={loading}
+                  className="w-full resize-y rounded-sm border border-[#D8D4CA] bg-[#FFFFFF] px-3.5 py-2.5 text-sm leading-relaxed text-[#141413] placeholder:text-[#96928A] focus:border-[#141413] focus:outline-none disabled:opacity-60"
+                />
+              </div>
+            )}
+          </div>
         </form>
 
         {/* Quiet Inline Examples */}
@@ -370,6 +423,14 @@ export default function HomePage() {
               </button>
             </span>
           ))}
+          <span className="mx-1.5 text-[#C5C1B7]">·</span>
+          <button
+            type="button"
+            onClick={handleSampleProblemClick}
+            className="font-mono text-xs text-[#D94A1E] underline decoration-[#D94A1E]/40 underline-offset-4 transition-colors hover:decoration-[#D94A1E]"
+          >
+            {SAMPLE_PROBLEM_PRESET.display}
+          </button>
         </p>
 
         {/* Error Line */}
